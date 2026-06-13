@@ -1,0 +1,283 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta http-equiv="Cache-Control" content="no-store, no-cache, must-revalidate">
+  <meta http-equiv="Pragma" content="no-cache">
+  <meta http-equiv="Expires" content="0">
+  <title>小Q读书馆</title>
+  <link rel="stylesheet" href="/static/css/app.css">
+  <link rel="stylesheet" href="/static/css/components.css">
+  <!-- PDF.js CDN -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+  <script>
+    // PDF.js worker 设置
+    pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+  </script>
+  <!-- Marked.js CDN -->
+  <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+  <!-- DOMPurify CDN -->
+  <script src="https://cdn.jsdelivr.net/npm/dompurify@3.1.6/dist/purify.min.js"></script>
+  <!-- Mammoth.js CDN (Word .docx 解析) -->
+  <script src="https://unpkg.com/mammoth@1.8.0/mammoth.browser.min.js"></script>
+  <!-- jschardet CDN (TXT 编码自动检测) -->
+  <script src="https://cdn.jsdelivr.net/npm/jschardet@3.1.4/dist/jschardet.min.js"></script>
+  <!-- epub.js CDN (EPUB 电子书) -->
+  <script src="https://unpkg.com/epubjs@0.3.93/dist/epub.min.js"></script>
+</head>
+<body class="light-mode">
+  <!-- 左侧：伴侣列表 -->
+  <aside class="sidebar sidebar-left" id="sidebarLeft">
+    <div class="sidebar-header">
+      <h2 class="app-title" title="小Q读书馆">📖 小Q读书馆</h2>
+      <div class="header-actions">
+        <button class="icon-btn" id="themeToggle" title="切换深色模式">🌙</button>
+        <button class="icon-btn" id="settingsBtn" title="设置">⚙️</button>
+      </div>
+    </div>
+    <div class="companions-section">
+      <div class="section-title">
+        <span>👥 读书伴侣</span>
+        <button class="icon-btn small" id="addCompanionBtn" title="新建伴侣">➕</button>
+      </div>
+      <div class="companions-list" id="companionsList"></div>
+    </div>
+  </aside>
+
+  <!-- 中间：书架 + PDF 阅读 -->
+  <main class="main-content" id="mainContent">
+    <!-- 书架导航 -->
+    <div class="shelf-nav" id="shelfNav">
+      <button class="shelf-tab active" data-status="reading">📖 在读 <span class="shelf-count" id="countReading">0</span></button>
+      <button class="shelf-tab" data-status="want">🌱 想读 <span class="shelf-count" id="countWant">0</span></button>
+      <button class="shelf-tab" data-status="finished">✅ 已读 <span class="shelf-count" id="countFinished">0</span></button>
+      <button class="shelf-tab" data-status="dropped">🗑️ 弃读 <span class="shelf-count" id="countDropped">0</span></button>
+      <button class="shelf-tab" id="statsTabBtn">📊 总结</button>
+      <div class="shelf-actions">
+        <input type="text" class="search-input" id="searchInput" placeholder="搜索书名或作者..." />
+        <select class="sort-select" id="sortSelect">
+          <option value="recent">最近阅读</option>
+          <option value="created">最近添加</option>
+          <option value="progress">阅读进度</option>
+          <option value="title">书名</option>
+        </select>
+        <button class="btn" id="notesCenterBtn">📒 笔记</button>
+        <button class="btn primary-btn" id="uploadBtn">📤 添加书籍</button>
+      </div>
+      <input type="file" id="pdfUploadInput" accept=".pdf,.txt,.docx,.epub,.md,.html" style="display:none" />
+    </div>
+
+    <!-- 书架网格 -->
+    <div class="bookshelf" id="bookshelf"></div>
+
+    <!-- PDF 阅读器 -->
+    <div class="pdf-reader" id="pdfReader" style="display:none">
+      <div class="pdf-toolbar">
+        <button class="icon-btn" id="backToShelf" title="返回书架">⬅️ 书架</button>
+        <div class="pdf-page-nav">
+          <button class="icon-btn" id="prevPage">◀</button>
+          <span id="pageInfo">第 <input type="number" id="pageInput" min="1" value="1" /> / <span id="totalPages">0</span> 页</span>
+          <button class="icon-btn" id="nextPage">▶</button>
+        </div>
+        <div class="pdf-zoom">
+          <button class="icon-btn" id="zoomOut">🔍➖</button>
+          <span id="zoomLevel">100%</span>
+          <button class="icon-btn" id="zoomIn">🔍➕</button>
+        </div>
+        <span class="pdf-title" id="pdfTitle"></span>
+      </div>
+      <div class="pdf-viewer" id="pdfViewer">
+        <canvas id="pdfCanvas"></canvas>
+        <div class="text-viewer" id="textViewer" style="display:none;padding:32px;max-width:800px;margin:0 auto;font-size:16px;line-height:1.8;white-space:pre-wrap;word-wrap:break-word;"></div>
+        <div class="epub-viewer" id="epubViewer" style="display:none;flex:1;overflow:hidden;"></div>
+      </div>
+    </div>
+
+    <!-- 空状态 -->
+    <!-- 笔记中心 -->
+    <div class="notes-center" id="notesCenter" style="display:none;flex:1;overflow-y:auto;padding:20px 24px;">
+      <div class="notes-center-header">
+        <h2>📒 我的笔记</h2>
+        <div style="display:flex;gap:8px;">
+          <button class="btn" id="exportNotesBtn">📥 导出</button>
+          <button class="btn" id="closeNotesCenter">⬅️ 返回书架</button>
+        </div>
+      </div>
+      <div id="notesCenterContent"></div>
+    </div>
+
+    <div id="statsSection" style="display:none;flex-direction:column;height:100%;overflow:auto;">
+      <div id="statsContent"></div>
+    </div>
+
+    <div class="empty-state" id="emptyState">
+      <div class="empty-icon">📚</div>
+      <h3>还没有书呢～</h3>
+      <p>上传一本 PDF 开始你的阅读之旅吧！</p>
+      <button class="btn primary-btn" id="emptyUploadBtn">📤 上传第一本书</button>
+    </div>
+  </main>
+
+  <!-- 浮动小Q图标（可拖拽） -->
+  <div id="floatingChar" style="display:flex;position:fixed;z-index:1000;cursor:grab;width:72px;height:72px;bottom:30px;right:30px;user-select:none;background:transparent;filter:drop-shadow(0 2px 8px rgba(0,0,0,0.25));">
+    <img src="/static/assets/character.png" alt="小Q" style="width:100%;height:100%;object-fit:cover;pointer-events:none;border-radius:50%;background:transparent;">
+  </div>
+
+  <!-- 聊天弹窗（可拖拽） -->
+  <div id="chatPopup" style="display:none;position:fixed;z-index:999;width:380px;height:480px;background:var(--bg-card);border-radius:12px;box-shadow:0 8px 32px rgba(0,0,0,0.25);overflow:hidden;display:flex;flex-direction:column;top:100px;right:120px;">
+    <div id="chatPopupHeader" style="cursor:grab;padding:10px 14px;background:var(--accent);color:#fff;display:flex;align-items:center;justify-content:space-between;user-select:none;flex-shrink:0;">
+      <span>🐶 小Q</span>
+      <button class="icon-btn small" id="chatPopupClose" style="color:#fff;font-size:14px;">✕</button>
+    </div>
+    <div id="chatMessages" style="flex:1;overflow-y:auto;padding:10px;font-size:14px;"></div>
+    <div style="padding:8px 12px;border-top:1px solid var(--border-light);flex-shrink:0;">
+      <textarea id="chatInput" placeholder="和小Q聊聊吧…" rows="2" style="width:100%;padding:8px 10px;border:1px solid var(--border-color);border-radius:8px;resize:none;font-size:13px;box-sizing:border-box;"></textarea>
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-top:6px;gap:6px;">
+        <span id="chatContextHint" style="font-size:11px;color:var(--text-muted);"></span>
+        <div style="display:flex;gap:6px;">
+          <button class="btn danger-btn" id="stopBtn" style="display:none;padding:4px 10px;font-size:12px;">⏹</button>
+          <button class="btn primary-btn" id="sendBtn" style="padding:4px 14px;font-size:13px;">发送</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <aside class="sidebar sidebar-right" id="sidebarRight" style="display:none;">
+    <div class="chat-header" id="chatHeader" style="display:none;">
+      <span class="chat-companion-info" id="chatCompanionInfo">🐶 小Q</span>
+      <div class="chat-header-actions">
+        <button class="icon-btn small" id="chatModeToggle" title="切换模式">📖</button>
+        <button class="icon-btn small" id="clearChatBtn" title="清空对话">🗑️</button>
+      </div>
+    </div>
+  </aside>
+
+  <!-- 设置弹窗 -->
+  <div class="modal-overlay" id="settingsModal">
+    <div class="modal">
+      <div class="modal-header">
+        <h3>⚙️ 设置</h3>
+        <button class="icon-btn close-btn" id="closeSettings">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="form-group">
+          <label>API 接口地址</label>
+          <input type="url" id="settingsBaseUrl" placeholder="https://api.deepseek.com/v1" />
+        </div>
+        <div class="form-group">
+          <label>API Key</label>
+          <input type="password" id="settingsApiKey" placeholder="sk-..." />
+        </div>
+        <div class="form-group">
+          <label>模型名称</label>
+          <input type="text" id="settingsModel" placeholder="deepseek-chat" />
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn primary-btn" id="saveSettings">保存设置</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 伴侣编辑弹窗 -->
+  <div class="modal-overlay" id="companionModal">
+    <div class="modal modal-wide">
+      <div class="modal-header">
+        <h3 id="companionModalTitle">👤 编辑伴侣</h3>
+        <button class="icon-btn close-btn" id="closeCompanionModal">✕</button>
+      </div>
+      <div class="modal-body">
+        <input type="hidden" id="companionEditId" />
+        <div class="form-row">
+          <div class="form-group half">
+            <label>名称</label>
+            <input type="text" id="companionEditName" placeholder="小Q" />
+          </div>
+          <div class="form-group half">
+            <label>Emoji</label>
+            <input type="text" id="companionEditEmoji" placeholder="🐶" maxlength="4" />
+          </div>
+        </div>
+        <div class="form-group">
+          <label>头像颜色</label>
+          <input type="color" id="companionEditColor" value="#FFE4B5" />
+        </div>
+        <div class="form-group">
+          <label>系统提示词（角色的性格、说话风格）</label>
+          <textarea id="companionEditPrompt" rows="6" placeholder="描述这个角色的性格特点…"></textarea>
+        </div>
+        <div class="form-group">
+          <label>模型名称</label>
+          <input type="text" id="companionEditModel" placeholder="deepseek-chat" />
+        </div>
+        <div class="form-row">
+          <div class="form-group half">
+            <label>温度 (0~2)</label>
+            <input type="number" id="companionEditTemp" min="0" max="2" step="0.1" value="0.8" />
+          </div>
+          <div class="form-group half">
+            <label>最大 Token</label>
+            <input type="number" id="companionEditTokens" min="100" max="8000" step="100" value="2000" />
+          </div>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn danger-btn" id="deleteCompanionBtn" style="display:none">🗑️ 删除</button>
+        <button class="btn primary-btn" id="saveCompanionBtn">保存伴侣</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 快捷讨论弹窗（选中文字用） -->
+  <div class="context-menu" id="contextMenu" style="display:none">
+    <button id="discussSelectedBtn">💬 和当前伴侣讨论</button>
+  </div>
+
+  <!-- 添加手动书籍弹窗（想读） -->
+  <div class="modal-overlay" id="manualBookModal">
+    <div class="modal">
+      <div class="modal-header">
+        <h3>📖 手动添加书籍</h3>
+        <button class="icon-btn close-btn" id="closeManualBook">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="form-group">
+          <label>书名 *</label>
+          <input type="text" id="manualBookTitle" placeholder="输入书名" />
+        </div>
+        <div class="form-group">
+          <label>作者</label>
+          <input type="text" id="manualBookAuthor" placeholder="输入作者" />
+        </div>
+        <div class="form-group">
+          <label>备注</label>
+          <textarea id="manualBookNote" rows="3" placeholder="为什么想读这本书？"></textarea>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn primary-btn" id="saveManualBook">添加到想读</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 标记已读确认弹窗 -->
+  <div class="modal-overlay" id="finishBookModal">
+    <div class="modal modal-sm">
+      <div class="modal-header">
+        <h3>🎉 恭喜快读完啦！</h3>
+      </div>
+      <div class="modal-body">
+        <p id="finishBookMsg">要将这本书标记为已读吗？</p>
+      </div>
+      <div class="modal-footer">
+        <button class="btn" id="finishBookLater">暂不</button>
+        <button class="btn primary-btn" id="finishBookConfirm">标记已读 ✅</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- JS 模块（v5） -->
+  <script type="module" src="/static/js/app.js?v=5"></script>
+</body>
+</html>

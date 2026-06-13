@@ -1,0 +1,30 @@
+# Python
+__pycache__/
+*.py[cod]
+*.pyo
+*.egg-info/
+dist/
+*.egg
+
+# 环境变量
+.env
+.env.*
+!.env.example
+
+# 个人阅读数据 & 上传的书籍文件
+data/
+
+# 配置文件（含 API Key）
+config/settings.json
+
+# 编辑器/系统文件
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+.DS_Store
+Thumbs.db
+
+# 备份文件
+*.backup*
